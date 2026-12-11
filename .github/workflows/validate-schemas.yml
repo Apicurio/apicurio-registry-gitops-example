@@ -12,7 +12,8 @@
 #
 # Optional:
 #   - REGISTRY_REPO_ID: Repository ID in the registry (defaults to "default")
-#   - REGISTRY_TOKEN: Bearer token for registry authentication (store as a secret)
+#   - REGISTRY_USERNAME + REGISTRY_PASSWORD: Basic auth credentials (store as secrets)
+#   - REGISTRY_CLIENT_ID + REGISTRY_CLIENT_SECRET + REGISTRY_AUTH_SERVER_URL: OAuth2 credentials
 #
 # How it works:
 #   1. PR is opened or updated
@@ -54,26 +55,55 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
+      - name: Install Apicurio CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo Apicurio/apicurio-registry \
+            --pattern 'apicurio-registry-cli-*-linux-x86_64.zip' \
+            --dir /tmp/acr-download
+          unzip -q /tmp/acr-download/apicurio-registry-cli-*-linux-x86_64.zip -d /tmp/acr
+          echo "/tmp/acr" >> "$GITHUB_PATH"
 
-      - name: Install tsx
-        run: npm install -g tsx
+      - name: Configure registry context
+        env:
+          REGISTRY_URL: ${{ vars.REGISTRY_URL }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          REGISTRY_CLIENT_ID: ${{ secrets.REGISTRY_CLIENT_ID }}
+          REGISTRY_CLIENT_SECRET: ${{ secrets.REGISTRY_CLIENT_SECRET }}
+          REGISTRY_AUTH_SERVER_URL: ${{ vars.REGISTRY_AUTH_SERVER_URL }}
+        run: |
+          acr context create registry "$REGISTRY_URL"
+
+          if [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]; then
+            acr login --username "$REGISTRY_USERNAME" --password "$REGISTRY_PASSWORD" \
+              --allow-unsafe-credential-storage
+          elif [ -n "$REGISTRY_CLIENT_ID" ] && [ -n "$REGISTRY_CLIENT_SECRET" ] && [ -n "$REGISTRY_AUTH_SERVER_URL" ]; then
+            acr login --client-id "$REGISTRY_CLIENT_ID" --client-secret "$REGISTRY_CLIENT_SECRET" \
+              --auth-server-url "$REGISTRY_AUTH_SERVER_URL" --allow-unsafe-credential-storage
+          fi
 
       - name: Validate schemas
         id: validate
         env:
-          REGISTRY_URL: ${{ vars.REGISTRY_URL }}
           REGISTRY_REPO_ID: ${{ vars.REGISTRY_REPO_ID || 'default' }}
           REGISTRY_REF: ${{ github.head_ref }}
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-          REGISTRY_TIMEOUT: '300'
-          VALIDATION_RESULT_FILE: /tmp/validation-result.json
         run: |
-          npx tsx scripts/validate.ts 2>&1 | tee /tmp/validation-output.txt
-          exit ${PIPESTATUS[0]}
+          set +e
+          acr gitops validate --repo "$REGISTRY_REPO_ID" --ref "$REGISTRY_REF" \
+            --timeout 300 -o json \
+            1>/tmp/validation-result.json \
+            2>/tmp/validation-stderr.txt
+          VALIDATE_RC=$?
+          set -e
+
+          cat /tmp/validation-result.json
+          [ -s /tmp/validation-stderr.txt ] && cat /tmp/validation-stderr.txt >&2
+
+          cat /tmp/validation-result.json /tmp/validation-stderr.txt > /tmp/validation-output.txt
+
+          exit $VALIDATE_RC
 
       - name: Comment on PR with validation errors
         if: failure() && steps.validate.outcome == 'failure'
