@@ -105,16 +105,19 @@ that validates schema changes in pull requests against a running Apicurio Regist
 2. Go to **Settings > Secrets and variables > Actions > Variables**
 3. Add repository variable: `REGISTRY_URL` = your registry's base URL (e.g., `https://registry.example.com`)
 4. (Optional) Add variable: `REGISTRY_REPO_ID` = your repository ID (default: `default`)
-5. (Optional) Add secret: `REGISTRY_TOKEN` = bearer token for registry authentication
+5. (Optional) For basic auth: add secrets `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`
+6. (Optional) For OAuth2: add secrets `REGISTRY_CLIENT_ID` and `REGISTRY_CLIENT_SECRET`,
+   and variable `REGISTRY_AUTH_SERVER_URL`
 
 Once configured, the workflow runs automatically on PRs that modify schema files and reports
 pass/fail as a PR check.
 
 ### How it works
 
-The workflow uses `scripts/validate.ts` to:
-1. Call `POST /admin/gitops/validate` with the PR branch name
-2. Poll `GET /admin/gitops/validate/{taskId}` until the validation completes
+The workflow uses the [Apicurio Registry CLI](https://github.com/Apicurio/apicurio-registry/tree/main/cli)
+(`acr gitops validate`) to:
+1. Create a dry-run validation task with the PR branch name
+2. Poll until the validation completes (with a 300-second timeout)
 3. Report success or failure with detailed error messages
 
 The validation runs the same rules as a normal GitOps sync (validity, compatibility, integrity)
