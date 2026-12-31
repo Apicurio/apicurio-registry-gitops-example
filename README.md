@@ -52,12 +52,17 @@ fulfillment branch (Fulfillment team):
 
 ## Usage
 
+This repository contains the schemas. Run each example from the root of an
+[apicurio-registry](https://github.com/Apicurio/apicurio-registry) checkout.
+Both examples use the same ports, so run `docker compose down` in the current
+example directory before switching modes.
+
 ### Single-repo mode
 
 Use just the `main` branch with a single registry instance:
 
 ```bash
-# See examples/gitops/ in the apicurio-registry repository
+cd distro/gitops/compose/pull-https
 docker compose up
 ```
 
@@ -67,6 +72,13 @@ docker compose up
 ### Multi-repo mode
 
 Use both branches to aggregate schemas from two teams:
+
+```bash
+cd distro/gitops/compose/multi-repo-pull-https
+docker compose up
+```
+
+The registry reads the `main` branch from `platform` and the `fulfillment` branch from `fulfillment`.
 
 ```yaml
 # Registry configuration
